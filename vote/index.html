@@ -604,12 +604,12 @@ html.dealing{overflow:hidden}
   <main id="nameView" hidden>
     <div class="panel start">
       <h2>Before you vote</h2>
-      <p>Enter your name. It's used for every category, and each name can vote only once. You'll vote in every category, then submit them all together.</p>
+      <p id="startText">Enter your name. It's used for every category, and each name can vote only once. You'll vote in every category, then submit them all together.</p>
       <div class="dc" id="dcBox" hidden></div>
       <dialog class="dc-safe" id="dcSafe" aria-labelledby="dcSafeTitle">
         <div class="dc-safe-in">
           <h3 id="dcSafeTitle">Is Discord sign-in safe?</h3>
-          <p class="lead">Yes. Signing in is optional; you can always vote with just a name.</p>
+          <p class="lead" id="dcSafeLead">Yes. Signing in is optional; you can always vote with just a name.</p>
           <h4>🔒 What we do</h4>
           <ul>
             <li>You sign in on the real <b>discord.com</b>. This site never sees your password.</li>
@@ -1105,6 +1105,10 @@ async function apiRetry(payload, onRetry){
 }
 
 const NAME_TAKEN = 'This name has already voted. Votes can\'t be changed. If this is you and something is wrong, message the organisers.';
+const DC_TAKEN = 'This Discord account has already voted. Votes can\'t be changed. If something is wrong, message the organisers.';
+// require_discord = TRUE in Settings: every voter signs in with Discord, and each account votes once.
+const dcRequired = () => String(SETTINGS.require_discord || '').toUpperCase() === 'TRUE' && !!String(SETTINGS.discord_client_id || '').trim();
+const dcFail = () => 'Discord sign-in didn’t work. ' + (dcRequired() ? 'Please try again.' : 'You can still vote without Discord.');
 const offline = e => e.message === 'Failed to fetch' || e.name === 'TypeError';
 
 // Start screen: the name is checked before any voting, so nobody fills in a ballot under a name that's taken.
@@ -1114,12 +1118,14 @@ $('#startBtn').onclick = async () => {
   err('');
   if (!name){ err('Enter your name first.'); $('#voterName').focus(); return; }
   if (USE_VOTER_CODES && live && !code){ err('Enter your voter code.'); $('#voterCode').focus(); return; }
+  if (live && dcRequired() && !dcPass()){ err('Sign in with Discord first. Each Discord account can vote once.'); return; }
   const btn = $('#startBtn'); btn.disabled = true; btn.textContent = 'Checking…';
   try {
     let taken;
     if (live){
-      const r = await apiRetry({action:'checkName', voter:name}, () => { btn.textContent = 'Busy, retrying…'; });
+      const r = await apiRetry({action:'checkName', voter:name, dc:dcPass() || undefined}, () => { btn.textContent = 'Busy, retrying…'; });
       if (!r.ok) throw new Error(r.error || 'Could not check your name');
+      if (r.dcTaken){ err(DC_TAKEN); return; }
       taken = r.taken;
     } else taken = LS.get('aw.ballots', []).some(b => cleanName(b.voter).toLowerCase() === name.toLowerCase());
     if (taken){ err(NAME_TAKEN); return; }
@@ -1164,7 +1170,10 @@ $('#confirmBtn').onclick = async () => {
     if (live){
       const r = await apiRetry({action:'ballot', voter:me.name, code:me.code, dc:dcPass() || undefined, ballots}, () => { btn.textContent = 'Busy, retrying…'; });
       if (!r.ok){
-        if (r.taken){ me = null; LS.set('aw.voter2', null); show('name'); $('#nameErr').textContent = NAME_TAKEN; $('#nameErr').hidden = false; return; }
+        if (r.taken || r.dcTaken || r.needDiscord){
+          if (r.needDiscord) dcStore.set('aw.dc', null);
+          me = null; LS.set('aw.voter2', null); show('name'); $('#nameErr').textContent = r.taken ? NAME_TAKEN : r.dcTaken ? DC_TAKEN : r.error; $('#nameErr').hidden = false; return;
+        }
         throw new Error(r.error || 'Submission failed');
       }
     } else {
@@ -1212,13 +1221,16 @@ const DC_REDIRECT = location.origin + location.pathname;
   if (!ok) return;
   api({action: 'discord', code, redirect: DC_REDIRECT}).then(r => {
     if (r && r.ok && r.pass){ dcStore.set('aw.dc', r.pass); toast('Signed in with Discord'); }
-    else toast((r && r.error) || 'Discord sign-in didn’t work. You can still vote without Discord.');
+    else toast((r && r.error) || dcFail());
     if (!$('#nameView').hidden) renderDc();
-  }).catch(() => toast('Discord sign-in didn’t work. You can still vote without Discord.'));
+  }).catch(() => toast(dcFail()));
 })();
 function renderDc(){
   const box = $('#dcBox'), id = String(SETTINGS.discord_client_id || '').trim();
-  const info = dcInfo();
+  const info = dcInfo(), req = dcRequired();
+  $('#startText').textContent = req ? 'Sign in with Discord, then choose the name shown on your ballot. Each Discord account can vote once. You\'ll vote in every category, then submit them all together.'
+    : 'Enter your name. It\'s used for every category, and each name can vote only once. You\'ll vote in every category, then submit them all together.';
+  $('#dcSafeLead').textContent = req ? 'Yes. Signing in just proves each vote comes from a different person.' : 'Yes. Signing in is optional; you can always vote with just a name.';
   box.hidden = !id && !info;
   if (box.hidden) return;
   if (info){
@@ -1227,7 +1239,7 @@ function renderDc(){
     if (!$('#voterName').value.trim()) $('#voterName').value = info.n;
   } else {
     box.innerHTML = `<button class="btn dc-btn" id="dcIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.4C.6 9 -.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.8-3.6-13.7ZM8.3 15.3c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm7.4 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>Sign in with Discord</button>
-      <span class="note">Optional. Shows your Discord picture; you can still change your name. <button class="dc-help" id="dcHelp" aria-label="Is Discord sign-in safe?" title="Is it safe?">?</button></span>`;
+      <span class="note">${req ? '<b>Required to vote.</b> One vote per account; you can still change the name shown.' : 'Optional. Shows your Discord picture; you can still change your name.'} <button class="dc-help" id="dcHelp" aria-label="Is Discord sign-in safe?" title="Is it safe?">?</button></span>`;
   }
 }
 document.addEventListener('click', e => {

@@ -66,7 +66,7 @@ const VOTE_FIELDS = ['timestamp', 'voter', 'code', 'category', 'nominee', 'value
 const DEFAULT_SETTINGS = [['title', 'Anime X Angas Awards 2026'], ['tagline', ''], ['date', ''], ['venue', ''],
   ['stream_url', ''], ['vote_url', '../vote/'], ['vote_open', 'TRUE'], ['reveal_winners', 'FALSE'], ['show_results', 'FALSE'],
   ['trophy_image', '../img/trophy.webp'], ['voting_opens', ''], ['voting_closes', ''], ['votes_sheet_id', ''], ['votes_tab', 'Votes'], ['facebook_url', 'https://www.facebook.com/AnimexAngas'],
-  ['youtube_url', 'https://www.youtube.com/@AnimexAngas'], ['discord_url', 'https://discord.gg/AnimexAngas']];
+  ['youtube_url', 'https://www.youtube.com/@AnimexAngas'], ['discord_url', 'https://discord.gg/AnimexAngas'], ['require_discord', 'FALSE']];
 
 function setup() {
   const ss = SpreadsheetApp.getActive();
@@ -293,7 +293,8 @@ function doPost(e) {
     const voter = cleanVoter(body.voter);
     if (!voter) return json({ok: false, error: 'Please enter your name'});
     try {
-      return json({ok: true, taken: nameTaken(voter)});
+      const pass = body.dc ? readPass(body.dc) : null;
+      return json({ok: true, taken: nameTaken(voter), dcTaken: pass ? discordVoted('DC-' + pass.h) : false});
     } catch (err) {
       console.error(err);
       return json({ok: false, error: 'Something went wrong — please try again'});
@@ -307,7 +308,7 @@ function doPost(e) {
       return json(discordExchange(String(body.code || ''), String(body.redirect || '')));
     } catch (err) {
       console.error(err);
-      return json({ok: false, error: 'Discord sign-in didn’t work. You can still vote without Discord.'});
+      return json({ok: false, error: 'Discord sign-in didn’t work. Please try again.'});
     }
   }
   // 'vote' was the old one-category-at-a-time ballot; a page still open from before is asked to reload.
@@ -367,8 +368,11 @@ function scoreBallot(c, nomineeIds, placements) {
   throw new Error('Invalid ballot');
 }
 
+// Invisible characters are removed and look-alike forms (full-width letters etc.) folded, so "Ben" with a hidden
+// character can't slip past the one-vote-per-name check.
 function cleanVoter(name) {
-  return String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return String(name || '').normalize('NFKC').replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 40);
 }
 
 // Every name that has voted, lower-cased. Only the voter column is read, which stays quick even with thousands
@@ -383,6 +387,20 @@ function voterNames() {
 function nameTaken(voter) {
   return voterNames().indexOf(cleanVoter(voter).toLowerCase()) >= 0;
 }
+
+// When the require_discord setting is TRUE, every ballot needs a Discord sign-in and each account votes once.
+function discordRequired() {
+  const s = settingsMap();
+  return String(s.require_discord || '').toUpperCase() === 'TRUE' && !!String(s.discord_client_id || '').trim();
+}
+// Whether this Discord account (its scrambled "DC-…" code) already has a ballot.
+function discordVoted(code) {
+  const src = votesSource(), col = src.head.indexOf(src.map.code), last = src.sheet.getLastRow();
+  if (!code || col < 0 || last < 2) return false;
+  return src.sheet.getRange(2, col + 1, last - 1, 1).getValues().some(r => String(r[0]).replace(/^'/, '') === code);
+}
+const DC_TAKEN = 'This Discord account has already voted. Votes can\'t be changed. If something is wrong, message the organisers.';
+const NEED_DC = 'Please sign in with Discord to vote. Each Discord account can vote once.';
 
 const NAME_TAKEN = 'This name has already voted. Votes can\'t be changed. If this is you and something is wrong, message the organisers.';
 
@@ -406,10 +424,11 @@ function checkBallot(b) {
   // Signed in with Discord: record a scrambled form of the account (the voter still chooses the name shown).
   if (b.dc) {
     const pass = readPass(b.dc);
-    if (!pass) return {ok: false, error: 'Your Discord sign-in has expired. Sign in again, or vote without Discord.'};
+    if (!pass) return {ok: false, needDiscord: true, error: 'Your Discord sign-in has expired. Please sign in again; your picks are kept.'};
     code = 'DC-' + pass.h;
     discord = true;
   }
+  if (!discord && discordRequired()) return {ok: false, needDiscord: true, error: NEED_DC};
   const items = Array.isArray(b.ballots) ? b.ballots.slice(0, 50) : [];
   if (!voter) return {ok: false, error: 'Please enter your name'};
   if (settingsMap().vote_open === 'FALSE') return {ok: false, error: 'Voting is closed'};
@@ -449,6 +468,7 @@ function codesInUse() {
 function saveBallot(ready) {
   const voter = ready.voter, code = ready.code, discord = ready.discord, rows = ready.rows, now = ready.now;
   if (nameTaken(voter)) return {ok: false, error: NAME_TAKEN, taken: true};
+  if (discord && discordVoted(code)) return {ok: false, error: DC_TAKEN, dcTaken: true};
 
   // Voter codes: if the Codes sheet lists any, a valid code that hasn't voted yet is required.
   const codeRows = codesInUse() ? sheet('Codes').getDataRange().getValues().slice(1) : [];
@@ -1153,7 +1173,8 @@ function adminRemoveBallot(key) {
  * redirect, put its Client ID in Settings, and its Client Secret in
  * Project Settings → Script properties as DISCORD_CLIENT_SECRET. Voters who sign in get a signed pass; their ballot
  * then records a scrambled form of their Discord ID (never the ID itself), so one account can be spotted voting
- * under two names. Signing in is optional; voting without Discord works as before. */
+ * under two names. Signing in is optional unless the require_discord setting is TRUE: then every ballot needs it and
+ * each account can vote only once. */
 
 function passSecret() {
   const props = PropertiesService.getScriptProperties();
@@ -1206,7 +1227,7 @@ function discordExchange(code, redirect) {
   if (!code || !safeReturn(redirect)) return {ok: false, error: 'Sign-in link not recognised. Please try again.'};
   const clientId = String(settingsMap().discord_client_id || '').trim();
   const secret = PropertiesService.getScriptProperties().getProperty('DISCORD_CLIENT_SECRET');
-  if (!clientId || !secret) return {ok: false, error: 'Discord sign-in isn’t set up yet. You can still vote without Discord.'};
+  if (!clientId || !secret) return {ok: false, error: 'Discord sign-in isn’t set up yet. Please try again.'};
   const tok = JSON.parse(UrlFetchApp.fetch('https://discord.com/api/oauth2/token', {method: 'post', muteHttpExceptions: true,
     payload: {client_id: clientId, client_secret: secret, grant_type: 'authorization_code', code: code, redirect_uri: redirect}}).getContentText());
   if (!tok.access_token) throw new Error(tok.error_description || tok.error || 'no token');
@@ -1230,8 +1251,8 @@ function discordCallback(p) {
   if (!back) return discordPage('Sign-in link not recognised', 'Please go back to the ballot and try again.');
   const s = settingsMap(), clientId = String(s.discord_client_id || '').trim();
   const secret = PropertiesService.getScriptProperties().getProperty('DISCORD_CLIENT_SECRET');
-  if (p.error || !p.code) return discordPage('Discord sign-in cancelled', 'No problem: you can still vote without Discord.', back, 'Back to the ballot');
-  if (!clientId || !secret) return discordPage('Discord sign-in isn\'t set up yet', 'You can still vote without Discord.', back, 'Back to the ballot');
+  if (p.error || !p.code) return discordPage('Discord sign-in cancelled', 'Sign in again from the ballot when you\'re ready.', back, 'Back to the ballot');
+  if (!clientId || !secret) return discordPage('Discord sign-in isn\'t set up yet', 'Please message the organisers.', back, 'Back to the ballot');
   try {
     const tok = JSON.parse(UrlFetchApp.fetch('https://discord.com/api/oauth2/token', {method: 'post', muteHttpExceptions: true,
       payload: {client_id: clientId, client_secret: secret, grant_type: 'authorization_code', code: p.code, redirect_uri: st.u}}).getContentText());
@@ -1246,6 +1267,6 @@ function discordCallback(p) {
     return discordPage('Signed in as ' + name, 'Taking you back to the ballot…', back + '#dc=' + pass + '&n=' + encodeURIComponent(st.n || ''), 'Continue to the ballot');
   } catch (err) {
     console.error(err);
-    return discordPage('Discord sign-in didn\'t work', 'You can still vote without Discord, or try again in a moment.', back, 'Back to the ballot');
+    return discordPage('Discord sign-in didn\'t work', 'Please try again in a moment.', back, 'Back to the ballot');
   }
 }
