@@ -185,6 +185,8 @@ footer{position:relative;margin-top:120px;padding:70px 0 60px;text-align:center;
 footer .rights{margin-top:26px;color:var(--dim);font-size:12px;letter-spacing:.06em}
 footer .big{font:900 clamp(22px,4vw,34px)/1.1 var(--serif);text-transform:uppercase;letter-spacing:.04em;margin:0 0 20px}
 
+/* Wide screens: even rows (8 nominees = 4 + 4, 12 = 4 + 4 + 4, 9 = 5 + 4) instead of a full row and a short one. */
+@media (min-width:1100px){.grid[style*="--cols"]{grid-template-columns:repeat(var(--cols),minmax(180px,214px))}}
 @media (max-width:860px){
   .win-trophy{width:100px;margin:0 auto 16px}
   .stage.multi{grid-template-columns:1fr}.stage.multi .win .poster{width:58%}
@@ -1136,7 +1138,7 @@ function render(){
     // special award is labelled as such.
     const state = hasWin && c.special ? '<div class="cat-state">Special award</div>' : '';
     const body = hasWin ? stageHTML(c, showRes)
-      : `<div class="grid">${c.noms.length ? c.noms.map(capHTML).join('')
+      : `<div class="grid"${c.noms.length ? ` style="--cols:${Math.ceil(c.noms.length / Math.ceil(c.noms.length / 5))}"` : ''}>${c.noms.length ? c.noms.map(capHTML).join('')
         : Array.from({length:5}, () => '<div class="cap tba rv"><div class="mono">?</div><div class="info"><div class="name">To be announced</div></div></div>').join('')}</div>`;
     return `<section class="cat" id="${c.id}" style="--c:${c.color}"><div class="cat-head rv">
       ${c.trophy && !(hasWin && c.noms.filter(n => n.winner).length === 1) ? `<div class="cat-trophy"${bg(c.trophy)} role="img" aria-label="${esc(c.name)} trophy"></div>` : ''}
