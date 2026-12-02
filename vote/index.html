@@ -90,6 +90,7 @@ select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid
 .card .img{position:absolute;inset:0;background-size:cover;background-position:center 25%;opacity:.6}
 .card .txt{position:absolute;inset:0;padding:8px 9px;display:flex;flex-direction:column;justify-content:flex-end;background:linear-gradient(transparent 5%,rgba(6,6,11,.94))}
 .card .song{font-weight:800;font-size:13px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card:has(.play) .song{padding-right:24px}   /* keep long titles clear of the play button */
 .card .meta{font-size:10.5px;color:#bab5c6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .play{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:rgba(6,6,11,.7);display:grid;place-items:center;font-size:9px;text-decoration:none;color:var(--gold);border:1px solid rgba(233,196,106,.45)}
 .card .play:hover{background:rgba(233,196,106,.2)}
