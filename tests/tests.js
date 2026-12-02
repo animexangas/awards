@@ -56,7 +56,7 @@
         ballots: Object.keys(items).map(c => ({category: c, placements: items[c]}))}, extra || {}));
       w.votesSheet = () => w.sheet('Votes') || (() => { const s = env.ss.insertSheet('Votes'); s.appendRow(api.TABS.Votes); return s; })();
       w.votes = () => (w.sheet('Votes') ? w.sheet('Votes').rows.slice(1) : []).map(r =>
-        ({voter: r[1], code: r[2], category: r[3], nominee: r[4], value: r[5], points: r[6]}));
+        ({voter: r[1], code: r[2], category: r[3], nominee: r[4], value: r[5], points: r[6], discord: r[7]}));
       return w;
     }
     const tier = (nominee, t) => ({nominee: nominee, tier: t});
@@ -306,6 +306,14 @@
       eq(strict.ballot('Ben', {c_single: [pick('s1')]}, {code: 'DC-FAKE'}).error, 'Unknown voter code', 'and it does not skip the voter-code check');
       eq(strict.ballot('Ben', {c_single: [pick('s1')]}, {dc: pass(strict)}).ok, true, 'a real Discord sign-in does');
     });
+    test('The Discord account is saved next to the name the voter chose', () => {
+      const w = world();
+      eq(w.ballot('Benny', {c_single: [pick('s1')]}, {dc: pass(w, {n: 'Ben B', u: 'ben'})}).ok, true);
+      eq(w.votes()[0].voter, 'Benny');
+      eq(w.votes()[0].discord, 'Ben B (@ben)');
+      eq(w.ballot('Maria', {c_single: [pick('s1')]}).ok, true);
+      eq(w.votes()[1].discord, '', 'no Discord, nothing saved');
+    });
     test('With require_discord on, a ballot without Discord is refused', () => {
       const w = world();
       w.set('discord_client_id', '111'); w.set('require_discord', 'TRUE');
@@ -365,8 +373,9 @@
       const res = w.post({action: 'discord', code: 'one-time-code', redirect: VOTE_PAGE});
       eq(res.ok, true);
       const p = w.api.readPass(res.pass);
-      eq(Object.keys(p).sort(), ['a', 'h', 'n', 'x']);
+      eq(Object.keys(p).sort(), ['a', 'h', 'n', 'u', 'x']);
       eq(p.n, 'Ben B');
+      eq(p.u, 'ben');
       ok(/^https:\/\/cdn\.discordapp\.com\/avatars\//.test(p.a), p.a);
       ok(show(res).indexOf('top-secret-value') < 0 && show(res).indexOf('tok') < 0, 'no secret or token goes back to the browser');
     });

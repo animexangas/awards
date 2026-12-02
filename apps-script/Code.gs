@@ -53,7 +53,7 @@ const TABS = {
   Settings: ['key', 'value'],
   Categories: ['id', 'name', 'description', 'type', 'method', 'max_picks', 'opens', 'closes', 'order', 'locked'],
   Nominees: ['id', 'category_id', 'name', 'subtitle', 'image', 'image_search', 'link', 'winner'],
-  Votes: ['Timestamp', 'Voter', 'Code', 'Category', 'Nominee', 'Value', 'Points'],
+  Votes: ['Timestamp', 'Voter', 'Code', 'Category', 'Nominee', 'Value', 'Points', 'Discord'],
   Codes: ['Code', 'Category', 'Used By', 'Used At'],
   VotesMapping: ['field', 'column'],
   Committee: ['email', 'name', 'role'],
@@ -62,7 +62,8 @@ const TABS = {
 const SITE_HEADERS = ['category', 'category_description', 'category_color', 'nominee', 'subtitle', 'image', 'image_search',
   'link', 'winner', 'result', 'image_style', 'category_image', 'category_id', 'nominee_id', 'category_type', 'method',
   'max_picks', 'opens', 'closes', 'locked'];
-const VOTE_FIELDS = ['timestamp', 'voter', 'code', 'category', 'nominee', 'value', 'points'];
+// discord: the signed-in account as "Display Name (@username)", next to the name the voter chose (Voter).
+const VOTE_FIELDS = ['timestamp', 'voter', 'code', 'category', 'nominee', 'value', 'points', 'discord'];
 const DEFAULT_SETTINGS = [['title', 'Anime X Angas Awards 2026'], ['tagline', ''], ['date', ''], ['venue', ''],
   ['stream_url', ''], ['vote_url', '../vote/'], ['vote_open', 'TRUE'], ['reveal_winners', 'FALSE'], ['show_results', 'FALSE'],
   ['trophy_image', '../img/trophy.webp'], ['voting_opens', ''], ['voting_closes', ''], ['votes_sheet_id', ''], ['votes_tab', 'Votes'], ['facebook_url', 'https://www.facebook.com/AnimexAngas'],
@@ -421,13 +422,14 @@ function checkBallot(b) {
   // "DC-…" codes mark a Discord sign-in and are only ever set here from a signed pass: a typed one is dropped,
   // so nobody can skip the voter-code check or pose as a Discord account by typing it.
   if (/^DC-/.test(code)) code = '';
-  let discord = false;
+  let discord = false, account = '';
   // Signed in with Discord: record a scrambled form of the account (the voter still chooses the name shown).
   if (b.dc) {
     const pass = readPass(b.dc);
     if (!pass) return {ok: false, needDiscord: true, error: 'Your Discord sign-in has expired. Please sign in again; your picks are kept.'};
     code = 'DC-' + pass.h;
     discord = true;
+    account = pass.u && pass.u !== pass.n ? pass.n + ' (@' + pass.u + ')' : '@' + (pass.u || pass.n);
   }
   if (!discord && discordRequired()) return {ok: false, needDiscord: true, error: NEED_DC};
   const items = Array.isArray(b.ballots) ? b.ballots.slice(0, 50) : [];
@@ -453,7 +455,7 @@ function checkBallot(b) {
       return {ok: false, error: c.name + ': ' + err.message};
     }
     scored.forEach(s => rows.push({timestamp: now, voter: cell(voter), code: cell(code), category: categoryId,
-      nominee: s.nominee, value: s.value, points: s.points}));
+      nominee: s.nominee, value: s.value, points: s.points, discord: cell(account)}));
   }
   if (!rows.length) return {ok: false, error: 'Empty ballot'};
   return {voter: voter, code: code, discord: discord, rows: rows, now: now};
@@ -1238,7 +1240,7 @@ function discordExchange(code, redirect) {
   const name = user.global_name || user.username;   // only the basic profile is asked for: no server or member info
   const avatar = user.avatar ? 'https://cdn.discordapp.com/avatars/' + user.id + '/' + user.avatar + '.png?size=256'
     : 'https://cdn.discordapp.com/embed/avatars/' + (Number(String(user.id).slice(-4)) % 6) + '.png';
-  return {ok: true, pass: signPass({h: scrambledId(user.id), n: String(name).slice(0, 40), a: avatar, x: Date.now() + 12 * 3600 * 1000})};
+  return {ok: true, pass: signPass({h: scrambledId(user.id), n: String(name).slice(0, 40), u: String(user.username || '').slice(0, 40), a: avatar, x: Date.now() + 12 * 3600 * 1000})};
 }
 
 // Older sign-in route: Discord sends the voter back here with ?code=…&state=… (state carries the ballot address and a one-time nonce).
@@ -1264,7 +1266,7 @@ function discordCallback(p) {
     const name = user.global_name || user.username;   // only the basic profile is asked for: no server or member info
     let avatar = user.avatar ? 'https://cdn.discordapp.com/avatars/' + user.id + '/' + user.avatar + '.png?size=256' : '';
     if (!avatar) avatar = 'https://cdn.discordapp.com/embed/avatars/' + (Number(String(user.id).slice(-4)) % 6) + '.png';
-    const pass = signPass({h: scrambledId(user.id), n: String(name).slice(0, 40), a: avatar, x: Date.now() + 12 * 3600 * 1000});
+    const pass = signPass({h: scrambledId(user.id), n: String(name).slice(0, 40), u: String(user.username || '').slice(0, 40), a: avatar, x: Date.now() + 12 * 3600 * 1000});
     return discordPage('Signed in as ' + name, 'Taking you back to the ballot…', back + '#dc=' + pass + '&n=' + encodeURIComponent(st.n || ''), 'Continue to the ballot');
   } catch (err) {
     console.error(err);
