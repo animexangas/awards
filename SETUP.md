@@ -114,3 +114,9 @@ When the code changes, paste the new files and push a new version:
 1. Apps Script → paste the new `Code.gs` and/or `Admin` (same links as Part 2) → **Ctrl + S**.
 2. **Deploy → Manage deployments** → click **admin** (older setups call it **committee**) → ✏️ → Version: **New version** → **Deploy**.
 3. Repeat step 2 for **public**.
+
+**Updating through the Apps Script API instead (script ID `1p6epSVaaZZRlJZFjN7KrJAi149ew7Mk06JT8tYKX1v5D3PsLbUqT2VGJ`):** a deployment takes its
+"Execute as" and "Who has access" from the `webapp` part of `appsscript.json` in the version it points to. The two links
+need different settings, so make two versions: one with the manifest as it is (`USER_ACCESSING` / `ANYONE`) for **admin**,
+and one with `USER_DEPLOYING` / `ANYONE_ANONYMOUS` for **public**. Pointing **public** at the admin version makes the
+ballot ask voters to sign in to Google.
