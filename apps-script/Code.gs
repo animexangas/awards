@@ -293,8 +293,9 @@ function doPost(e) {
     const voter = cleanVoter(body.voter);
     if (!voter) return json({ok: false, error: 'Please enter your name'});
     try {
-      const pass = body.dc ? readPass(body.dc) : null;
-      return json({ok: true, taken: nameTaken(voter), dcTaken: pass ? discordVoted('DC-' + pass.h) : false});
+      const out = {ok: true, taken: nameTaken(voter)}, pass = body.dc ? readPass(body.dc) : null;
+      if (pass) out.dcTaken = discordVoted('DC-' + pass.h);
+      return json(out);
     } catch (err) {
       console.error(err);
       return json({ok: false, error: 'Something went wrong — please try again'});

@@ -306,6 +306,38 @@
       eq(strict.ballot('Ben', {c_single: [pick('s1')]}, {code: 'DC-FAKE'}).error, 'Unknown voter code', 'and it does not skip the voter-code check');
       eq(strict.ballot('Ben', {c_single: [pick('s1')]}, {dc: pass(strict)}).ok, true, 'a real Discord sign-in does');
     });
+    test('With require_discord on, a ballot without Discord is refused', () => {
+      const w = world();
+      w.set('discord_client_id', '111'); w.set('require_discord', 'TRUE');
+      const res = w.ballot('Ben', {c_single: [pick('s1')]});
+      ok(!res.ok && res.needDiscord && /sign in with Discord/.test(res.error), show(res));
+      eq(w.votes().length, 0);
+      eq(w.ballot('Ben', {c_single: [pick('s1')]}, {dc: pass(w)}).ok, true, 'signed in, it is saved');
+    });
+    test('require_discord does nothing until a Discord Client ID is set', () => {
+      const w = world();
+      w.set('require_discord', 'TRUE');
+      eq(w.ballot('Ben', {c_single: [pick('s1')]}).ok, true);
+    });
+    test('One Discord account votes once, even under another name', () => {
+      const w = world();
+      eq(w.ballot('Ben', {c_single: [pick('s1')]}, {dc: pass(w)}).ok, true);
+      const res = w.ballot('Someone Else', {c_single: [pick('s1')]}, {dc: pass(w)});
+      ok(!res.ok && res.dcTaken, show(res));
+      eq(w.ballot('Maria', {c_single: [pick('s1')]}, {dc: pass(w, {h: 'OTHERACCOUNT0000'})}).ok, true, 'a different account can vote');
+    });
+    test('The name check also says when the Discord account has voted', () => {
+      const w = world();
+      w.ballot('Ben', {c_single: [pick('s1')]}, {dc: pass(w)});
+      eq(w.post({action: 'checkName', voter: 'New Name', dc: pass(w)}).dcTaken, true);
+      eq(w.post({action: 'checkName', voter: 'New Name', dc: pass(w, {h: 'OTHERACCOUNT0000'})}).dcTaken, false);
+    });
+    test('Invisible characters in a name do not make it a new name', () => {
+      const w = world();
+      eq(w.ballot('Ben', {c_single: [pick('s1')]}).ok, true);
+      eq(w.ballot('Be\u200bn', {c_single: [pick('s1')]}).taken, true);
+      eq(w.ballot('\uFF22en', {c_single: [pick('s1')]}).taken, true, 'full-width letters fold to normal ones');
+    });
     test('The account code is scrambled: stable, and never the real Discord ID', () => {
       const w = world(), id = '123456789012345678';
       const a = w.api.scrambledId(id);
@@ -354,7 +386,7 @@
       const w = discordWorld();
       w.env.fetch = () => ({error: 'invalid_grant', error_description: 'internal detail'});
       const res = w.post({action: 'discord', code: 'bad', redirect: VOTE_PAGE});
-      ok(!res.ok && res.error.indexOf('internal detail') < 0 && /still vote without Discord/.test(res.error), show(res));
+      ok(!res.ok && res.error.indexOf('internal detail') < 0 && /didn’t work/.test(res.error), show(res));
     });
     test('Without setup, sign-in says so and contacts nobody', () => {
       const w = world();
