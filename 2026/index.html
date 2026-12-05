@@ -678,6 +678,7 @@ html:not(.page-ready) body{overflow:hidden}
 .brand span{background:none!important;-webkit-background-clip:border-box!important;background-clip:border-box!important;color:#e4ece8!important;-webkit-text-fill-color:#e4ece8;text-shadow:0 1px 0 rgba(0,0,0,.6)}
 @media (max-width:600px){.brand{font-size:11px!important;letter-spacing:.08em!important}}
 </style>
+<script src="../audio.js"></script>
 </head>
 <body>
 <div id="portal" role="status" aria-label="Loading the awards"><div class="bg"></div><canvas aria-hidden="true"></canvas><div class="lbl"></div></div>
@@ -1047,9 +1048,10 @@ function build(rows){
     if (r.category_image && !c.trophy) c.trophy = safeUrl(r.category_image);
     if (r.category_type === 'special') c.special = true;
     if (r.nominee) c.noms.push({name:r.nominee, sub:r.subtitle, image:safeUrl(r.image), search:r.image_search, link:safeUrl(r.link), winner:yes(r.winner), result:r.result, avatar:/avatar/i.test(r.image_style || ''),
+      audio:AwAudio.isAudio(r.link) ? safeUrl(r.link) : '',
       videos:videoIds(r.link, VIDEOS[name + '|' + r.nominee]), thumb:ytThumb(r.link, VIDEOS[name + '|' + r.nominee])});
   }
-  cats.forEach(c => c.noms.forEach(n => { n.video = n.videos[0] || ''; }));
+  cats.forEach(c => c.noms.forEach(n => { n.video = n.audio ? '' : n.videos[0] || ''; }));
   cats.forEach((c, i) => c.color ||= PALETTE[i % PALETTE.length]);
   return cats;
 }
@@ -1058,12 +1060,14 @@ function build(rows){
 let HOSTS = [], S = {...DEFAULTS}, CATS = [], lastKey = '', covers = store.get('aw.show.covers2', {});
 // Picture: the poster from the Sheet, else one looked up by anime title, else the still of the song's official video.
 const img = n => n.image || covers[n.search] || n.thumb || '';
-const linkAttrs = n => n.video ? ` href="https://www.youtube.com/watch?v=${esc(n.video)}" target="_blank" rel="noopener" data-yt="${esc(n.videos.join(','))}" data-yt-title="${esc(n.name)}" data-yt-sub="${esc(n.sub || '')}" aria-label="Play ${esc(n.name)}"`
+const linkAttrs = n => n.audio ? ` href="${esc(n.audio)}" data-audio="${esc(n.audio)}" data-audio-title="${esc(n.name)}" data-audio-sub="${esc(n.sub || '')}" aria-label="Play a preview of ${esc(n.name)}"`
+  : n.video ? ` href="https://www.youtube.com/watch?v=${esc(n.video)}" target="_blank" rel="noopener" data-yt="${esc(n.videos.join(','))}" data-yt-title="${esc(n.name)}" data-yt-sub="${esc(n.sub || '')}" aria-label="Play ${esc(n.name)}"`
   : n.link ? ` href="${esc(n.link)}" target="_blank" rel="noopener"` : '';
-const playBadge = n => n.video ? '<span class="yt-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>' : '';
+const playBadge = n => n.audio ? `<span class="yt-play aud" aria-hidden="true">${AwAudio.icon}</span>`
+  : n.video ? '<span class="yt-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>' : '';
 
 function capHTML(n, showRes){
-  const tag = n.link || n.video ? 'a' : 'div', u = img(n);
+  const tag = n.link || n.video || n.audio ? 'a' : 'div', u = img(n);
   const art = n.avatar && u ? `<div class="art"></div><div class="ava"${bg(u)}></div>` : `<div class="art"${bg(u)}></div>`;
   return `<${tag} class="cap rv"${linkAttrs(n)}>${art}${u ? '' : `<div class="mono">${esc(initials(n.name))}</div>`}
     <div class="glare"></div>${playBadge(n)}<div class="info"><div class="name">${esc(n.name)}</div>${n.sub ? `<div class="sub">${esc(n.sub)}</div>` : ''}${showRes && n.result ? `<div class="res">${esc(n.result)}</div>` : ''}</div></${tag}>`;
@@ -1073,7 +1077,7 @@ function stageHTML(c, showRes){
   // Several winners (e.g. a top three) share the stage; everyone else goes in the nominee list.
   const ws = c.noms.filter(n => n.winner), rest = c.noms.filter(n => !n.winner);
   const others = rest.map(n => capHTML(n, showRes)).join('');
-  const cards = ws.map(w => { const u = img(w), tag = w.link || w.video ? 'a' : 'div';
+  const cards = ws.map(w => { const u = img(w), tag = w.link || w.video || w.audio ? 'a' : 'div';
     const trophy = ws.length === 1 && c.trophy ? `<div class="win-trophy"${bg(c.trophy)} role="img" aria-label="${esc(c.name)} trophy"></div>` : '';
     return `<${tag} class="win"${linkAttrs(w)}><div class="blur"${bg(u)}></div>
       <div class="poster"${bg(u)}>${u ? '' : esc(initials(w.name))}${playBadge(w)}</div>
@@ -1101,7 +1105,10 @@ function render(){
   $('.hero-grid').classList.toggle('has-cup', !!cup); $('#cup').hidden = !cup; if (cup && $('#cup').getAttribute('src') !== cup) $('#cup').src = cup;
   $('#tagline').textContent = S.tagline;
   const voteUrl = safeUrl(S.vote_url) || '../vote/';
-  ['#topVote', '#heroVote', '#footVote'].forEach(id => { $(id).hidden = !voteOpen; $(id).href = voteUrl; });
+  // Someone who already voted on this device gets a button back to their submitted votes instead.
+  const voted = store.get('aw.final', null);
+  ['#topVote', '#heroVote', '#footVote'].forEach(id => { $(id).hidden = !voteOpen && !voted; $(id).href = voteUrl;
+    $(id).textContent = voted ? (id === '#topVote' ? 'My votes' : 'See my votes') : id === '#topVote' ? 'Vote now' : 'Cast your vote'; });
   $('#rights').textContent = `© ${(String(S.title).match(/\d{4}/) || [new Date().getFullYear()])[0]} Anime x Angas. All Rights Reserved.`;
   $('#topSocials').innerHTML = $('#footSocials').innerHTML = socialsHTML();
   const watch = safeUrl(S.stream_url); $('#heroWatch').hidden = !watch; if (watch) $('#heroWatch').href = watch;
@@ -1421,6 +1428,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeTheater
 .yt-play svg{width:18px;height:18px;fill:#3ee08a;margin-left:2px}
 a:hover > .yt-play,a:hover .poster > .yt-play{transform:scale(1.12);background:rgba(62,224,138,.9)}
 a:hover > .yt-play svg,a:hover .poster > .yt-play svg{fill:#04110a}
+.yt-play.aud .aw-ico,.yt-play.aud .aw-ico span{display:grid;place-items:center}
+.yt-play.aud .aw-ico .s svg{margin-left:0}
+.aw-playing .yt-play{background:rgba(62,224,138,.9)}.aw-playing .yt-play svg{fill:#04110a}
 .win .poster .yt-play{top:auto;bottom:14px;right:14px;width:52px;height:52px}
 .win .poster .yt-play svg{width:22px;height:22px}
 /* theater mode */

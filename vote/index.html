@@ -94,6 +94,9 @@ select{font:inherit;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid
 .card .meta{font-size:10.5px;color:#bab5c6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .play{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:rgba(6,6,11,.7);display:grid;place-items:center;font-size:9px;text-decoration:none;color:var(--gold);border:1px solid rgba(233,196,106,.45)}
 .card .play:hover{background:rgba(233,196,106,.2)}
+.card .play.aud{width:30px;height:30px;top:5px;right:5px}
+.card .play.aud svg{width:13px;height:13px;fill:currentColor;display:block}
+.card .play.aud.aw-playing{background:var(--gold);color:#0b0b10}
 .card .badge{position:absolute;top:6px;left:6px;min-width:26px;height:26px;padding:0 7px;border-radius:13px;background:var(--metal);color:#16120a;font:900 13px/26px var(--serif);text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.6)}
 .picking .card{cursor:pointer}
 .picking .card.picked{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 22px -4px rgba(233,196,106,.5)}
@@ -401,12 +404,15 @@ document.addEventListener('contextmenu', e => { if (!(e.target.closest && e.targ
 .dc-safe h4{margin:14px 0 6px;font:700 12px/1.2 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#e9c46a}
 .dc-safe ul{margin:0;padding-left:18px;color:#c9d3cf;font-size:13.5px;line-height:1.5}
 .dc-safe li{margin:3px 0}
+.my-votes{text-align:left;margin:0 0 18px}
+.my-votes .stories-k{text-align:center}
 .dc-safe p{color:#c9d3cf;font-size:13.5px;line-height:1.5;margin:0}
 .dc-safe b{color:#fff}
 .dc-safe-btns{display:flex;justify-content:flex-end;margin-top:16px}
 /* The name box never spills out of its panel on narrow phones */
 .voter label{min-width:0}.voter input{width:100%;min-width:0;box-sizing:border-box}
 </style>
+<script src="../audio.js"></script>
 </head>
 <body>
 <!-- Loader: rune animations while the ballot loads. One of three at random; force one with ?loader=ignite, ?loader=unlock or ?loader=gather. -->
@@ -675,6 +681,10 @@ html.dealing{overflow:hidden}
       <p id="doneMsg"></p>
       <p class="lockmsg">Votes can't be changed once submitted. If something is wrong, message the organisers and they can remove your votes so you can vote again.</p>
       <div class="socials" id="doneSocials" style="justify-content:center;margin-bottom:16px"></div>
+      <div class="my-votes" id="myVotes" hidden>
+        <p class="stories-k">Your votes</p>
+        <ul class="review" id="doneList"></ul>
+      </div>
       <div class="stories" id="stories">
         <p class="stories-k">Your picks, ready for Stories · swipe</p>
         <div class="story-wrap">
@@ -852,8 +862,9 @@ async function loadData(){
       max:parseInt(r.max_picks, 10) || 3, opens:r.opens, closes:r.closes, locked:r.locked === 'TRUE'}), CATEGORIES[CATEGORIES.length - 1]);
     if (r.category_description && !c.blurb) c.blurb = r.category_description;
     if (r.nominee) c.nominees.push({id:r.nominee_id || slug(r.nominee), name:r.nominee, sub:r.subtitle, image:safeUrl(r.image), q:r.image_search, link:safeUrl(r.link),
+      audio:AwAudio.isAudio(r.link) ? safeUrl(r.link) : '',
       videos:videoIds(r.link, videos[r.category + '|' + r.nominee]), thumb:ytThumb(r.link, videos[r.category + '|' + r.nominee])});
-    const last = c.nominees[c.nominees.length - 1]; if (last) last.video = last.videos[0] || '';
+    const last = c.nominees[c.nominees.length - 1]; if (last) last.video = last.audio ? '' : last.videos[0] || '';
   }
 }
 
@@ -890,7 +901,8 @@ function cardHTML(n, badge){
   const meta = String(n.sub || '').split(' · ').filter(Boolean).slice(0, 2);
   return `<div class="card${selected === n.id ? ' sel' : ''}${badge ? ' picked' : ''}" draggable="${cat().method === 'tier'}" data-id="${n.id}" title="${esc(n.name)}${n.sub ? ' — ' + esc(n.sub) : ''}">
     ${img}${badge ? `<span class="badge">${badge}</span>` : ''}<div class="txt"><div class="song">${esc(n.name)}</div>${meta.map(m => `<div class="meta">${esc(m)}</div>`).join('')}</div>
-    ${n.video ? `<a class="play" href="https://www.youtube.com/watch?v=${esc(n.video)}" target="_blank" rel="noopener" title="Watch the video" aria-label="Play ${esc(n.name)}" data-yt="${esc(n.videos.join(','))}" data-yt-title="${esc(n.name)}" data-yt-sub="${esc(n.sub || '')}">▶</a>`
+    ${n.audio ? `<a class="play aud" href="${esc(n.audio)}" title="Play a preview" aria-label="Play ${esc(n.name)}" data-audio="${esc(n.audio)}" data-audio-title="${esc(n.name)}" data-audio-sub="${esc(n.sub || '')}">${AwAudio.icon}</a>`
+      : n.video ? `<a class="play" href="https://www.youtube.com/watch?v=${esc(n.video)}" target="_blank" rel="noopener" title="Watch the video" aria-label="Play ${esc(n.name)}" data-yt="${esc(n.videos.join(','))}" data-yt-title="${esc(n.name)}" data-yt-sub="${esc(n.sub || '')}">▶</a>`
       : n.link ? `<a class="play" href="${esc(n.link)}" target="_blank" rel="noopener" title="Watch / listen">▶</a>` : ''}</div>`;
 }
 
@@ -1146,11 +1158,11 @@ function summary(c){
 }
 
 // The review screen: one row per tier with a coloured badge, or the picks as name chips.
-function summaryHTML(c){
-  const d = picksOf(c), chip = n => `<span class="nm">${esc(n.name)}</span>`;
+function summaryHTML(c, d = picksOf(c)){
+  const chip = n => `<span class="nm">${esc(n.name)}</span>`;
   if (c.method === 'tier') return '<div class="tiers">' + TIERS.map(t => { const ns = c.nominees.filter(n => d[n.id] === t.id);
     return ns.length ? `<div class="trow"><span class="tb" data-t="${t.id}">${t.id}</span><span class="tn">${ns.map(chip).join('')}</span></div>` : ''; }).join('') + '</div>';
-  const ns = Object.entries(d).sort((a, b) => a[1] - b[1]).map(([id]) => c.nominees.find(n => n.id === id));
+  const ns = Object.entries(d).sort((a, b) => a[1] - b[1]).map(([id]) => c.nominees.find(n => n.id === id)).filter(Boolean);
   return '<span class="tn">' + ns.map((n, i) => c.method === 'rank' ? `<span class="nm"><b>${i + 1}</b> ${esc(n.name)}</span>` : chip(n)).join('') + '</span>';
 }
 
@@ -1181,7 +1193,8 @@ $('#confirmBtn').onclick = async () => {
       if (all.some(b => cleanName(b.voter).toLowerCase() === me.name.toLowerCase())) throw new Error(NAME_TAKEN);
       ballots.forEach(b => all.push({...b, voter:me.name, code:me.code, at:Date.now()})); LS.set('aw.ballots', all);
     }
-    final = {name:me.name, at:Date.now(), cats:cats.map(c => c.id)}; LS.set('aw.final', final);
+    // Keep a copy of the submitted picks, so the voter sees exactly what they sent whenever they come back.
+    final = {name:me.name, at:Date.now(), cats:cats.map(c => c.id), picks:Object.fromEntries(cats.map(c => [c.id, picksOf(c)]))}; LS.set('aw.final', final);
     show('done');
   } catch (e){ toast(offline(e) ? 'Couldn\'t reach the ballot box. Your votes are still here; try again.' : e.message); }
   finally { btn.disabled = false; btn.textContent = 'Submit my votes'; }
@@ -1531,6 +1544,12 @@ function show(v){
       $('#catTitle').textContent = 'Thank you!';
       $('#doneMsg').textContent = `Thanks ${final.name}! Your votes are in.`;
       $('#doneSocials').innerHTML = socialsHTML();
+      // Older saves have no copy of the picks; fall back to this browser's ballot.
+      const sent = c => (final.picks && final.picks[c.id]) || picksOf(c);
+      const voted = CATEGORIES.filter(c => final.cats.includes(c.id) && Object.keys(sent(c)).length);
+      $('#myVotes').hidden = !voted.length;
+      $('#doneMsg').textContent = `Thanks ${final.name}! Your votes are in` + (final.at ? ` (sent ${new Date(final.at).toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})}).` : '.');
+      $('#doneList').innerHTML = voted.map(c => `<li><span class="c">${esc(c.title)}</span><span class="v">${summaryHTML(c, sent(c))}</span></li>`).join('');
       const mine = CATEGORIES.filter(c => final.cats.includes(c.id) && Object.keys(picksOf(c)).length);
       $('#stories').hidden = $('#saveImg').hidden = $('#saveAll').hidden = !mine.length;
       if (mine.length) buildStories(final.name, mine);
