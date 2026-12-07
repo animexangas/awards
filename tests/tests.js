@@ -82,6 +82,16 @@
       throws(() => score(w, 'c_tier', [v('t1', 'A'), v('t2', 'A'), v('t3', 'A')]), /A tier allows only 2/);
       throws(() => score(w, 'c_tier', [v('t1', 'B'), v('t2', 'B'), v('t3', 'B'), v('t4', 'B')]), /B tier allows only 3/);
     });
+    test('Short tier list (max_picks 5): S 1, A 2, B 2, no C or D', () => {
+      const w = world(), v = (n, t) => ({nominee: n, value: t});
+      w.newRequest();
+      const ids = w.api.readTable('Nominees').filter(n => n.category_id === 'c_tier').map(n => n.id);
+      const c = Object.assign({}, cat(w, 'c_tier'), {max_picks: '5'}), s = ps => w.api.scoreBallot(c, ids, ps);
+      eq(s([v('t1', 'S'), v('t2', 'A'), v('t3', 'A'), v('t4', 'B'), v('t5', 'B')]).map(o => o.points), [5, 4, 4, 3, 3]);
+      throws(() => s([v('t1', 'B'), v('t2', 'B'), v('t3', 'B')]), /B tier allows only 2/);
+      throws(() => s([v('t1', 'C')]), /Invalid ballot/);
+      throws(() => s([v('t1', 'D')]), /Invalid ballot/);
+    });
     test('Tier list: C and D have no limit', () => {
       const w = world();
       eq(score(w, 'c_tier', ['t1', 't2', 't3', 't4', 't5', 't6'].map(n => ({nominee: n, value: 'D'}))).length, 6);

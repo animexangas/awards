@@ -351,11 +351,14 @@ function scoreBallot(c, nomineeIds, placements) {
   const method = c.method || 'tier';
   if (method === 'tier') {
     const counts = {};
+    // A tier category with max_picks (e.g. 5) is a short tier list: S (1), A (2) and B (the rest); no C or D.
+    const short = parseInt(c.max_picks, 10) >= 4 ? parseInt(c.max_picks, 10) : 0;
     return placements.map(p => {
       const t = TIERS[p.value];
-      if (!t) throw new Error('Invalid ballot');
+      if (!t || (short && 'SAB'.indexOf(p.value) < 0)) throw new Error('Invalid ballot');
+      const cap = short && p.value === 'B' ? short - 3 : t.cap;
       counts[p.value] = (counts[p.value] || 0) + 1;
-      if (t.cap && counts[p.value] > t.cap) throw new Error(p.value + ' tier allows only ' + t.cap);
+      if (cap && counts[p.value] > cap) throw new Error(p.value + ' tier allows only ' + cap);
       return {nominee: p.nominee, value: p.value, points: t.points};
     });
   }

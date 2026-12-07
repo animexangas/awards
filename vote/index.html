@@ -782,7 +782,10 @@ const TIERS = [
   {id:'C', points:2, cap:0, color:'var(--C)'},
   {id:'D', points:1, cap:0, color:'var(--D)'}
 ];
+// A tier category with max_picks in the Sheet (e.g. 5) is a short tier list: only S (1), A (2) and B (the rest).
+const tiersOf = c => c && c.short ? [{...TIERS[0]}, {...TIERS[1]}, {...TIERS[2], cap:c.short - 3}] : TIERS;
 const RULES = {
+  short: n => `Place your top ${n}: S = 5 pts (1 spot), A = 4 (2 spots), B = 3 (${n - 3} spot${n - 3 === 1 ? '' : 's'}). Leave the rest in the pool.`,
   tier: () => 'Drag or tap each nominee into a tier: S = 5 pts, A = 4, B = 3, C = 2, D = 1. Leave any you don\'t know in the pool — they score 0.',
   single: () => 'Tap the one nominee you want to win.',
   multi: n => `Tap up to ${n} nominees you'd like to win. Each pick counts the same.`,
@@ -859,7 +862,7 @@ async function loadData(){
     // Published data carries stable ids; the bundled CSV falls back to names (must match slug() in Code.gs).
     const id = r.category_id || slug(r.category);
     const c = byId[id] ||= (CATEGORIES.push({id, title:r.category, blurb:'', nominees:[], method:RULES[r.method] ? r.method : 'tier',
-      max:parseInt(r.max_picks, 10) || 3, opens:r.opens, closes:r.closes, locked:r.locked === 'TRUE'}), CATEGORIES[CATEGORIES.length - 1]);
+      max:parseInt(r.max_picks, 10) || 3, short:r.method === 'tier' && parseInt(r.max_picks, 10) >= 4 ? parseInt(r.max_picks, 10) : 0, opens:r.opens, closes:r.closes, locked:r.locked === 'TRUE'}), CATEGORIES[CATEGORIES.length - 1]);
     if (r.category_description && !c.blurb) c.blurb = r.category_description;
     if (r.nominee) c.nominees.push({id:r.nominee_id || slug(r.nominee), name:r.nominee, sub:r.subtitle, image:safeUrl(r.image), q:r.image_search, link:safeUrl(r.link),
       audio:AwAudio.isAudio(r.link) ? safeUrl(r.link) : '',
@@ -884,9 +887,9 @@ let selected = null;
 const $ = s => document.querySelector(s);
 const cat = () => CATEGORIES[catIdx];
 const draft = () => (placements[cat().id] ||= {});
-const tierOf = id => TIERS.find(t => t.id === id);
+const tierOf = id => tiersOf(cat()).find(t => t.id === id);
 // This category's picks, keeping only nominees that are still on the ballot.
-const picksOf = c => Object.fromEntries(Object.entries(placements[c.id] || {}).filter(([id]) => c.nominees.some(n => n.id === id)));
+const picksOf = c => Object.fromEntries(Object.entries(placements[c.id] || {}).filter(([id, v]) => c.nominees.some(n => n.id === id) && (c.method !== 'tier' || tiersOf(c).some(t => t.id === v))));
 const votable = c => c.nominees.length && !isClosed(c);
 const filled = c => votable(c) && Object.keys(picksOf(c)).length > 0;
 const cleanName = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -931,7 +934,7 @@ function render(){
   const closed = c.nominees.length && isClosed(c), tier = c.method === 'tier';
   const ends = SETTINGS.voting_closes && !closed ? `Voting ends ${new Date(SETTINGS.voting_closes).toLocaleString()}.` : '';
   // Each part reads as its own sentence (a description without a full stop gets one).
-  $('#catBlurb').textContent = [c.blurb, c.nominees.length && !closed ? RULES[c.method](picksMax(c)) : '', c.nominees.length ? ends : ''].filter(Boolean).map(t => /[.!?)]$/.test(t.trim()) ? t.trim() : t.trim() + '.').join(' ');
+  $('#catBlurb').textContent = [c.blurb, c.nominees.length && !closed ? (c.short ? RULES.short(c.short) : RULES[c.method](picksMax(c))) : '', c.nominees.length ? ends : ''].filter(Boolean).map(t => /[.!?)]$/.test(t.trim()) ? t.trim() : t.trim() + '.').join(' ');
   $('#eyebrow').textContent = 'Official ballot · ' + (EDITION.match(/\d{4}/) || [''])[0];
   $('#soon').hidden = !!c.nominees.length && !closed; $('#ballot').hidden = !c.nominees.length || closed;
   const startsLater = SETTINGS.voting_opens && new Date() < new Date(SETTINGS.voting_opens);
@@ -945,7 +948,7 @@ function render(){
   $('#cats').innerHTML = CATEGORIES.length > 1 ? CATEGORIES.map((x, i) =>
     `<button data-i="${i}" class="${i === catIdx ? 'on' : ''}${x.nominees.length ? '' : ' soon'}" title="${x.nominees.length ? '' : 'Nominees coming soon'}">${esc(x.title)}${filled(x) ? '<span class="done">✓</span>' : ''}</button>`).join('') : '';
 
-  $('#board').innerHTML = TIERS.map(t => {
+  $('#board').innerHTML = tiersOf(c).map(t => {
     const items = c.nominees.filter(n => d[n.id] === t.id);
     const full = t.cap && items.length >= t.cap;
     return `<div class="tier${full ? ' full' : ''}${selected && !full ? ' target' : ''}" data-tier="${t.id}">
@@ -1152,7 +1155,7 @@ $('#changeName').onclick = () => show('name');
 // One line per category for the review screen.
 function summary(c){
   const d = picksOf(c);
-  if (c.method === 'tier') return TIERS.map(t => { const ns = c.nominees.filter(n => d[n.id] === t.id).map(n => n.name); return ns.length ? `${t.id}: ${ns.join(', ')}` : ''; }).filter(Boolean).join(' · ');
+  if (c.method === 'tier') return tiersOf(c).map(t => { const ns = c.nominees.filter(n => d[n.id] === t.id).map(n => n.name); return ns.length ? `${t.id}: ${ns.join(', ')}` : ''; }).filter(Boolean).join(' · ');
   const ns = Object.entries(d).sort((a, b) => a[1] - b[1]).map(([id]) => c.nominees.find(n => n.id === id).name);
   return c.method === 'rank' ? ns.map((n, i) => `${i + 1}. ${n}`).join(' · ') : ns.join(', ');
 }
@@ -1160,7 +1163,7 @@ function summary(c){
 // The review screen: one row per tier with a coloured badge, or the picks as name chips.
 function summaryHTML(c, d = picksOf(c)){
   const chip = n => `<span class="nm">${esc(n.name)}</span>`;
-  if (c.method === 'tier') return '<div class="tiers">' + TIERS.map(t => { const ns = c.nominees.filter(n => d[n.id] === t.id);
+  if (c.method === 'tier') return '<div class="tiers">' + tiersOf(c).map(t => { const ns = c.nominees.filter(n => d[n.id] === t.id);
     return ns.length ? `<div class="trow"><span class="tb" data-t="${t.id}">${t.id}</span><span class="tn">${ns.map(chip).join('')}</span></div>` : ''; }).join('') + '</div>';
   const ns = Object.entries(d).sort((a, b) => a[1] - b[1]).map(([id]) => c.nominees.find(n => n.id === id)).filter(Boolean);
   return '<span class="tn">' + ns.map((n, i) => c.method === 'rank' ? `<span class="nm"><b>${i + 1}</b> ${esc(n.name)}</span>` : chip(n)).join('') + '</span>';
@@ -1354,9 +1357,9 @@ async function slideTier(x, name, c){
   x.fillStyle = steelFill(x, 280, 420); x.font = `900 66px Orbitron, sans-serif`;
   const yT = wrapText(x, c.title.toUpperCase(), W / 2, 340, W - 200, 78, 2);
   const COL = {S: null, A: ['#e2fff0', '#55cf90', '#237f52'], B: ['#ffffff', '#b9c3bf', '#7e8a86'], C: ['#ffe6cc', '#c08453', '#7a4824'], D: ['#e4ebe8', '#87938f', '#4f5a56']};
-  const top = Math.max(yT + 30, 470), bottom = STORY_H - 170, rowH = (bottom - top) / TIERS.length, bw = 120;
-  for (let i = 0; i < TIERS.length; i++){
-    const t = TIERS[i], y = top + i * rowH, h = rowH - 18;
+  const TL = tiersOf(c), top = Math.max(yT + 30, 470), bottom = STORY_H - 170, rowH = (bottom - top) / TL.length, bw = 120;
+  for (let i = 0; i < TL.length; i++){
+    const t = TL[i], y = top + i * rowH, h = rowH - 18;
     const fill = t.id === 'S' ? goldFill(x, y, y + h) : (() => { const m = x.createLinearGradient(0, y, 0, y + h); m.addColorStop(0, COL[t.id][0]); m.addColorStop(.6, COL[t.id][1]); m.addColorStop(1, COL[t.id][2]); return m; })();
     x.fillStyle = fill; x.fillRect(90, y, bw, h);
     x.fillStyle = '#0b0f0d'; x.font = `900 64px Orbitron, sans-serif`; x.textAlign = 'center'; x.fillText(t.id, 90 + bw / 2, y + h / 2 + 22);
@@ -1499,8 +1502,8 @@ $('#seedBtn').onclick = () => {
     const pool = c.nominees.map(n => n.id).filter(() => Math.random() < .8).sort(() => Math.random() - .5);
     const counts = {}, ps = [];
     pool.forEach(id => {
-      const order = TIERS.slice().sort(() => Math.random() - .5);
-      const t = order.find(t => !t.cap || (counts[t.id] || 0) < t.cap);
+      const order = tiersOf(c).slice().sort(() => Math.random() - .5);
+      const t = order.find(t => !t.cap || (counts[t.id] || 0) < t.cap); if (!t) return;
       counts[t.id] = (counts[t.id] || 0) + 1; ps.push({nominee:id, tier:t.id});
     });
     all.push({voter:'demo-' + Math.random().toString(36).slice(2, 7), code:'', category:c.id, placements:ps, at:Date.now()});
